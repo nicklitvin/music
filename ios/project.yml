@@ -1,0 +1,66 @@
+# XcodeGen spec: `brew install xcodegen && xcodegen` in this folder writes
+# SheetMusic.xcodeproj (which is gitignored -- this file is the source of
+# truth). See README.md.
+name: SheetMusic
+options:
+  bundleIdPrefix: com.scrollsheetmusic
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    # Swift 5 language mode: Swift 6's strict concurrency checking is not
+    # worth fighting for an app this size.
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Set your own team here, or pick it in Xcode under Signing & Capabilities.
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  SheetMusic:
+    type: application
+    platform: iOS
+    sources:
+      - SheetMusic
+    info:
+      path: SheetMusic/Info.plist
+      properties:
+        CFBundleDisplayName: Sheet Music
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: >-
+          The sheet follows along by listening to you play. Audio is analysed
+          as it arrives and never recorded.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.scrollsheetmusic.SheetMusic
+        TARGETED_DEVICE_FAMILY: "1,2"
+  SheetMusicTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - SheetMusicTests
+    dependencies:
+      - target: SheetMusic
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SheetMusic:
+    build:
+      targets:
+        SheetMusic: all
+        SheetMusicTests: [test]
+    test:
+      targets:
+        - SheetMusicTests

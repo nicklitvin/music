@@ -5,8 +5,12 @@
 - After every prompt where changes are made, commit and push straight to
   `main` on `origin` (no confirmation needed — this is a standing
   instruction from the user, given explicitly).
-- Frontend and backend are independent projects (`frontend/`, `backend/`);
-  keep them decoupled — no shared code, no root-level build tooling.
+- Frontend, backend and the iOS app are independent projects
+  (`frontend/`, `backend/`, `ios/`); keep them decoupled — no shared code,
+  no root-level build tooling. The iOS app can't be built on this Windows
+  machine (no Swift toolchain); the user builds it on a Mac. It ports the
+  frontend's onset/line grouping (`ios/SheetMusic/Model/ScoreLines.swift`)
+  -- change both together, along with `backend/app/services/score_timeline.py`.
 - A pre-commit hook (`.githooks/pre-commit`) builds + tests whichever
   service(s) have staged changes and blocks the commit on failure. It's
   enabled via `git config core.hooksPath .githooks`, which is per-clone (not

@@ -7,15 +7,17 @@ the backend never persists them to disk.
 
 ## Structure
 
-This is a two-project monorepo:
+This is a monorepo of independent projects:
 
 ```
 frontend/   Vite + React + TypeScript + Vitest
 backend/    FastAPI (Python) + WebSockets
+ios/        SwiftUI app for iPhone and iPad, against the same backend
 ```
 
-Frontend and backend are independent projects with no shared code or
-root-level build tooling.
+They share no code and no root-level build tooling. The iOS app is built
+on a Mac with Xcode (see [`ios/README.md`](ios/README.md)); the pre-commit
+hook doesn't build it.
 
 ### Pre-commit checks
 
