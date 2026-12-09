@@ -27,6 +27,11 @@ targets:
       path: SheetMusic/Info.plist
       properties:
         CFBundleDisplayName: Sheet Music
+        # Without these XcodeGen writes a fixed "1.0" / "1", so every upload had the same build number.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only HTTPS / Apple's built-in encryption, so TestFlight doesn't hold builds for compliance.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations:
