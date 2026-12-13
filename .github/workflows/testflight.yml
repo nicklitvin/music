@@ -33,6 +33,7 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/testflight.yml'
+      - '.github/scripts/testflight_testers.py'
   workflow_dispatch:
 
 concurrency:
