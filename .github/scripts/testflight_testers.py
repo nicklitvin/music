@@ -11,8 +11,9 @@ to run again:
   2. puts the testers in it: the emails in TESTFLIGHT_TESTERS (comma-
      separated) or, if that's empty, every user on the App Store Connect
      team. Internal testers must be team users either way;
-  3. adds the newest processed build to the group, for builds that were
-     uploaded before automatic distribution was on.
+  3. sends the TestFlight invitation to testers who haven't accepted one;
+  4. adds the newest processed build if the group isn't on automatic
+     distribution, and prints the latest builds' TestFlight state.
 
 Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH, BUNDLE_ID, TESTFLIGHT_TESTERS
 (optional), BETA_GROUP (optional, default "Internal").
@@ -91,6 +92,7 @@ def main():
         call("PATCH", f"/betaGroups/{group['id']}", body={"data": {
             "type": "betaGroups", "id": group["id"],
             "attributes": {"hasAccessToAllBuilds": True}}})
+        group["attributes"]["hasAccessToAllBuilds"] = True
         print(f"Turned on automatic distribution for \"{group['attributes']['name']}\"")
     group_id = group["id"]
     print(f"Group: \"{group['attributes']['name']}\"")
@@ -107,11 +109,12 @@ def main():
     if not people:
         sys.exit("::error::No testers to add.")
 
-    in_group = {t["attributes"].get("email", "").lower()
-                for t in call("GET", f"/betaGroups/{group_id}/betaTesters", {"limit": 200})["data"]}
+    def members():
+        return call("GET", f"/betaGroups/{group_id}/betaTesters", {"limit": 200})["data"]
+
+    in_group = {t["attributes"].get("email", "").lower() for t in members()}
     for email, first, last in people:
         if email.lower() in in_group:
-            print("Tester already in the group")
             continue
         found = call("GET", "/betaTesters", {"filter[email]": email})["data"]
         if found:
@@ -127,19 +130,48 @@ def main():
                 "type": "betaTesters", "attributes": attrs,
                 "relationships": {"betaGroups": {"data": [{"type": "betaGroups", "id": group_id}]}},
             }})
-        print("Added a tester to the group")
+        print(f"Added {mask(email)} to the group")
 
-    # 3. The newest processed build, in case it predates automatic distribution.
-    builds = call("GET", "/builds", {"filter[app]": app_id, "filter[processingState]": "VALID",
-                                     "sort": "-uploadedDate", "limit": 1})["data"]
-    if builds:
-        b = builds[0]
-        call("POST", f"/betaGroups/{group_id}/relationships/builds",
-             body={"data": [{"type": "builds", "id": b["id"]}]}, ok_statuses=(409,))
-        print(f"Build {b['attributes']['version']} is available to the group")
-    else:
-        print("No processed build yet; this run's build reaches the group once Apple has processed it")
+    # Being in the group isn't enough: a tester added through the API can sit
+    # there uninvited. Send the TestFlight invitation (the email with the
+    # install link) to anyone who hasn't accepted one yet.
+    for t in members():
+        a = t["attributes"]
+        state = a.get("state") or "?"
+        line = f"Tester {mask(a.get('email') or '')}: {state}"
+        if state not in ("ACCEPTED", "INSTALLED"):
+            sent = call("POST", "/betaTesterInvitations", body={"data": {
+                "type": "betaTesterInvitations",
+                "relationships": {
+                    "betaTester": {"data": {"type": "betaTesters", "id": t["id"]}},
+                    "app": {"data": {"type": "apps", "id": app_id}},
+                }}}, ok_statuses=(409, 422))
+            line += " -> invitation sent" if sent is not None else " -> invitation refused by Apple"
+        print(line)
 
+    # 3. Builds. A group on automatic distribution gets every build by itself
+    # (Apple refuses adding one by hand); otherwise add the newest.
+    if not group["attributes"].get("hasAccessToAllBuilds"):
+        builds = call("GET", "/builds", {"filter[app]": app_id, "filter[processingState]": "VALID",
+                                         "sort": "-uploadedDate", "limit": 1})["data"]
+        if builds:
+            call("POST", f"/betaGroups/{group_id}/relationships/builds",
+                 body={"data": [{"type": "builds", "id": builds[0]["id"]}]}, ok_statuses=(409, 422))
+    recent = call("GET", "/builds", {"filter[app]": app_id, "sort": "-uploadedDate", "limit": 3,
+                                     "include": "buildBetaDetail"})
+    details = {d["id"]: d["attributes"] for d in recent.get("included", [])
+               if d["type"] == "buildBetaDetails"}
+    for b in recent["data"]:
+        rel = (b.get("relationships", {}).get("buildBetaDetail") or {}).get("data") or {}
+        beta = details.get(rel.get("id"), {})
+        print(f"Build {b['attributes']['version']}: {b['attributes'].get('processingState')}, "
+              f"TestFlight {beta.get('internalBuildState', '?')}")
+
+
+def mask(email):
+    """Enough to tell addresses apart in a public Actions log, not to read them."""
+    name, _, domain = email.partition("@")
+    return f"{name[:1]}***{name[-1:]}@{domain}" if domain else "***"
 
 if __name__ == "__main__":
     main()
