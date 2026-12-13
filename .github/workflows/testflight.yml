@@ -14,6 +14,10 @@
 #              ASC_KEY_P8           the full text of the downloaded AuthKey_XXXX.p8 file
 #              DIST_CERT_P12        the Apple Distribution certificate + private key (.p12), base64
 #              DIST_CERT_PASSWORD   the .p12 file's password
+#   Optional   TESTFLIGHT_TESTERS   comma-separated tester emails; empty = every App Store
+#                                   Connect team user. Each run puts them in an internal group
+#                                   ("Internal", automatic distribution) so builds reach them
+#                                   (.github/scripts/testflight_testers.py).
 #   Team ID XM45YHWJLH is built in; set the APPLE_TEAM_ID variable to override it.
 # The same values work for all your apps. The app must exist in App Store Connect with the
 # bundle ID below, and each bundle ID needs an App Store provisioning profile that includes
@@ -209,6 +213,19 @@ jobs:
             echo "### $APP_NAME build $BUILD_NUMBER uploaded to App Store Connect"
             echo "It shows up in TestFlight once Apple has processed it (usually 5 to 30 minutes)."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send it to the testers
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          BUNDLE_ID: com.scrollsheetmusic.SheetMusic
+          # Optional, comma-separated. Empty means every App Store Connect team user.
+          TESTFLIGHT_TESTERS: ${{ secrets.TESTFLIGHT_TESTERS }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q 'pyjwt[crypto]'
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/testflight_testers.py
 
       - name: Clean up the key
         if: always()
