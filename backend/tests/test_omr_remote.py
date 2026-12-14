@@ -72,11 +72,45 @@ def test_a_failed_page_says_which_page_and_why(monkeypatch):
         omr_remote.extract_remote((3, b"png", 1, 1), LocalLambda())
 
 
-def test_an_oversized_page_is_refused_before_sending():
-    client = LocalLambda()
-    with pytest.raises(ValueError, match="too large"):
-        omr_remote.extract_remote((0, b"x" * (5 * 1024 * 1024), 1, 1), client)
-    assert client.calls == []
+def _photo_png(width=2550, height=3300) -> bytes:
+    """A page as a phone camera scan renders: noise everywhere, so PNG can't
+    compress it -- well over Lambda's 6 MB."""
+    import numpy as np
+    from PIL import Image
+
+    pixels = np.random.default_rng(0).normal(225, 12, (height, width, 3)).clip(0, 255).astype("uint8")
+    pixels[::60] = 30
+    out = io.BytesIO()
+    Image.fromarray(pixels).save(out, "PNG")
+    return out.getvalue()
+
+
+def test_a_page_that_fits_is_sent_untouched():
+    page = _photo_png(200, 300)
+    assert omr_remote._fit_for_transport(page) is page
+
+
+def test_a_photo_scanned_page_is_shrunk_to_fit_and_reaches_oemer_as_rgb_png(fake_oemer, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(omr_remote.settings, "omr_lambda_function", "music-omr")
+    page = _photo_png()
+    assert len(page) > omr_remote.MAX_PAYLOAD_BYTES
+
+    sent = []
+
+    class Recording(LocalLambda):
+        def invoke(self, FunctionName, InvocationType, Payload):
+            sent.append(len(Payload))
+            return super().invoke(FunctionName, InvocationType, Payload)
+
+    index, boxes, _ = omr_remote.extract_remote((0, page, 2550, 3300), Recording())
+
+    assert sent[0] <= omr_remote.MAX_PAYLOAD_BYTES
+    received, _, width, height = fake_oemer[0]
+    assert (width, height) == (2550, 3300)  # boxes still scale to the page
+    image = Image.open(io.BytesIO(received))
+    assert (image.format, image.mode) == ("PNG", "RGB")
 
 
 def test_process_pdf_sends_every_page_to_lambda_when_configured(fake_oemer, monkeypatch):
