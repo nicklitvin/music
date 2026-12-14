@@ -8,8 +8,8 @@ struct LibraryView: View {
     @Environment(UploadQueue.self) private var uploads
 
     @State private var picking = false
-    @State private var showingUploadInfo = false
     @State private var showingSettings = false
+    @State private var editMode: EditMode = .inactive
     @State private var deleteTarget: ScoreRecord?
     @State private var importError: String?
 
@@ -35,45 +35,33 @@ struct LibraryView: View {
                     .onMove { store.move(fromOffsets: $0, toOffset: $1) }
                 }
             }
+            .environment(\.editMode, $editMode)
+            .safeAreaInset(edge: .bottom) {
+                BottomBar(
+                    editing: editMode.isEditing,
+                    canEdit: !store.scores.isEmpty,
+                    settings: { showingSettings = true },
+                    toggleEditing: {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    },
+                    upload: { picking = true }
+                )
+            }
+            .onChange(of: store.scores.isEmpty) { _, empty in
+                if empty { editMode = .inactive }
+            }
             .overlay {
                 if store.scores.isEmpty && store.pendingUploads.isEmpty {
                     ContentUnavailableView {
                         Label("No scores yet", systemImage: "music.note.list")
                     } description: {
-                        Text("Upload a PDF of piano sheet music to add your first one.")
-                    } actions: {
-                        Button("Upload a PDF") { showingUploadInfo = true }
-                            .buttonStyle(.borderedProminent)
+                        Text("Tap Upload to add a PDF.")
                     }
                 }
             }
             .navigationTitle("Scores")
             .navigationDestination(for: ScoreRecord.self) { score in
                 ScoreViewerView(score: score, store: store)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape") { showingSettings = true }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    EditButton()
-                        .disabled(store.scores.isEmpty)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button {
-                        showingUploadInfo = true
-                    } label: {
-                        Label("Upload", systemImage: "square.and.arrow.up")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            }
-            .sheet(isPresented: $showingUploadInfo) {
-                UploadInfo {
-                    showingUploadInfo = false
-                    picking = true
-                }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf]) { result in
@@ -176,33 +164,47 @@ private struct PendingRow: View {
     }
 }
 
-private struct UploadInfo: View {
-    let choose: () -> Void
-    @Environment(\.dismiss) private var dismiss
+/// Settings, reorder and upload, floating over the bottom of the list in
+/// Liquid Glass (plain material before iOS 26).
+private struct BottomBar: View {
+    let editing: Bool
+    let canEdit: Bool
+    let settings: () -> Void
+    let toggleEditing: () -> Void
+    let upload: () -> Void
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Choose a PDF of piano sheet music. It's read into notes and page images that are kept only on this device.")
-                Text("Recognition takes about 3–4 minutes, however long the sheet: every page is read at the same time. You'll see an estimate in your library while it works, and you can carry on using the app — or close it and come back later.")
-                    .foregroundStyle(.secondary)
+        GlassGroup {
+            HStack(spacing: 12) {
+                Button(action: settings) {
+                    Image(systemName: "gearshape")
+                        .frame(width: 50, height: 50)
+                }
+                .accessibilityLabel("Settings")
+                .glassCircle()
+
                 Spacer()
-                Button(action: choose) {
-                    Label("Choose a PDF", systemImage: "doc.badge.plus")
-                        .frame(maxWidth: .infinity)
+
+                Button(action: toggleEditing) {
+                    Image(systemName: editing ? "checkmark" : "arrow.up.arrow.down")
+                        .frame(width: 50, height: 50)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-            }
-            .padding()
-            .navigationTitle("Upload sheet music")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                .accessibilityLabel(editing ? "Done" : "Reorder")
+                .disabled(!canEdit && !editing)
+                .glassCircle()
+
+                Button(action: upload) {
+                    Label("Upload", systemImage: "plus")
+                        .font(.headline)
+                        .padding(.horizontal, 20)
+                        .frame(height: 50)
                 }
+                .glassCapsule()
             }
+            .font(.title3)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
         }
-        .presentationDetents([.medium])
     }
 }

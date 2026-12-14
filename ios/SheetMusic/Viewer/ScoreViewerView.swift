@@ -90,26 +90,40 @@ struct ScoreViewerView: View {
                     .foregroundStyle(.white)
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("About this screen", systemImage: "info.circle") { showingInfo = true }
-            }
-            ToolbarItemGroup(placement: .bottomBar) {
-                LevelMeter(level: model.tracking.level, active: model.tracking.isListening)
-                Spacer()
-                Button {
-                    model.toggleListening()
-                } label: {
-                    Label(
-                        model.tracking.isListening ? "Stop" : "Record",
-                        systemImage: model.tracking.isListening ? "stop.fill" : "mic.fill"
-                    )
-                    .labelStyle(.titleAndIcon)
-                    .padding(.horizontal, 8)
+        .safeAreaInset(edge: .bottom) {
+            GlassGroup {
+                HStack(spacing: 12) {
+                    Button { showingInfo = true } label: {
+                        Image(systemName: "info")
+                            .font(.title3)
+                            .frame(width: 50, height: 50)
+                    }
+                    .accessibilityLabel("About this screen")
+                    .glassCircle()
+
+                    Spacer()
+
+                    LevelMeter(level: model.tracking.level, active: model.tracking.isListening)
+                        .padding(.horizontal, 16)
+                        .frame(height: 50)
+                        .glassPanel()
+
+                    Button {
+                        model.toggleListening()
+                    } label: {
+                        Label(
+                            model.tracking.isListening ? "Stop" : "Record",
+                            systemImage: model.tracking.isListening ? "stop.fill" : "mic.fill"
+                        )
+                        .font(.headline)
+                        .padding(.horizontal, 20)
+                        .frame(height: 50)
+                    }
+                    .glassCapsule(tint: model.tracking.isListening ? .red : .accentColor)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(model.tracking.isListening ? .red : .accentColor)
-                Spacer()
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
             }
         }
     }

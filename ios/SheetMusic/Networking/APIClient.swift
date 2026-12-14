@@ -2,16 +2,8 @@ import Foundation
 
 /// The backend, which is the same one the website uses:
 /// https://scrollsheetmusic.com, nginx in front of FastAPI (see deploy/).
-/// Changeable in Settings for a local backend.
 enum ServerConfig {
-    static let defaultBaseURL = "https://scrollsheetmusic.com"
-    static let storageKey = "serverBaseURL"
-
-    static var baseURL: URL {
-        let stored = UserDefaults.standard.string(forKey: storageKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = (stored?.isEmpty == false ? stored! : defaultBaseURL)
-        return URL(string: text.hasSuffix("/") ? String(text.dropLast()) : text) ?? URL(string: defaultBaseURL)!
-    }
+    static let baseURL = URL(string: "https://scrollsheetmusic.com")!
 
     /// The tracking socket on the same host: http(s) -> ws(s).
     static var trackingSocketURL: URL {
