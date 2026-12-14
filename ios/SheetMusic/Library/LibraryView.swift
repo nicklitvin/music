@@ -16,14 +16,15 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !store.pendingUploads.isEmpty {
-                    Section("Recognising") {
-                        ForEach(store.pendingUploads) { upload in
-                            PendingRow(upload: upload)
-                        }
-                    }
-                }
                 Section {
+                    // Sheets still being recognised sit at the top, each
+                    // showing its own state.
+                    ForEach(store.pendingUploads) { upload in
+                        PendingRow(upload: upload)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button("Delete", systemImage: "trash", role: .destructive) { uploads.cancel(upload.id) }
+                            }
+                    }
                     ForEach(store.scores) { score in
                         NavigationLink(value: score) {
                             ScoreRow(score: score)
@@ -155,10 +156,6 @@ private struct PendingRow: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
             }
-            Button(upload.error != nil ? "Dismiss" : "Cancel", systemImage: "xmark") { uploads.cancel(upload.id) }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }
