@@ -100,6 +100,11 @@ def _as_png(image_bytes: bytes) -> bytes:
     return out.getvalue()
 
 
+# Longer than any page takes, and than Lambda's own 15-minute ceiling, so a
+# slow page fails on the Lambda side with a real error rather than here.
+READ_TIMEOUT_SECONDS = 960
+
+
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Lambda entry point. `{"ping": true}` imports and loads everything
     without running a page, which is how a deploy checks the image works."""

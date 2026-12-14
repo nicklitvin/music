@@ -63,6 +63,17 @@ def test_a_page_round_trips_through_the_handler(fake_oemer, monkeypatch):
     assert [NoteBoundingBox(**b) for b in boxes] == [_box(2)]
 
 
+def test_the_real_lambda_client_can_be_built(monkeypatch):
+    pytest.importorskip("boto3")
+    monkeypatch.setattr(omr_remote.settings, "omr_lambda_region", "us-east-1")
+    monkeypatch.setattr(omr_remote, "_client", None)
+
+    client = omr_remote._lambda_client()
+
+    assert client.meta.config.read_timeout == omr_remote.READ_TIMEOUT_SECONDS
+    monkeypatch.setattr(omr_remote, "_client", None)
+
+
 def test_a_failed_page_says_which_page_and_why(monkeypatch):
     def broken(*args):
         raise IndexError("list index out of range")
