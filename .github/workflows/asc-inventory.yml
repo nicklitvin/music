@@ -1,0 +1,29 @@
+# Read-only look at the App Store Connect account (apps, TestFlight builds,
+# groups, testers) for diagnosing TestFlight. Changes nothing.
+name: App Store Connect inventory
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/scripts/asc_inventory.py'
+      - '.github/workflows/asc-inventory.yml'
+  workflow_dispatch:
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Inventory
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/key.p8"
+          export ASC_KEY_PATH="$RUNNER_TEMP/key.p8"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q 'pyjwt[crypto]'
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/asc_inventory.py
+          rm -f "$RUNNER_TEMP/key.p8"
