@@ -172,3 +172,71 @@ def test_the_lambda_runs_the_same_library_versions_as_the_server():
         assert server.get(name) == version, name
     oemer_pin = re.search(r"oemer==(\S+)", (BACKEND / "lambda" / "Dockerfile").read_text())
     assert oemer_pin and oemer_pin.group(1) == server["oemer"]
+
+
+def test_a_busy_lambda_is_waited_for_not_failed(monkeypatch):
+    from botocore.exceptions import ClientError
+
+    monkeypatch.setattr(omr_remote.settings, "omr_lambda_function", "music-omr")
+    throttled = ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Invoke")
+
+    class Busy:
+        attempts = 0
+
+        def invoke(self, **kwargs):
+            self.attempts += 1
+            if self.attempts < 4:
+                raise throttled
+            return "ok"
+
+    waits = []
+    client = Busy()
+    assert omr_remote._invoke(client, b"{}", 0, sleep=waits.append, clock=lambda: 0.0) == "ok"
+    assert client.attempts == 4 and len(waits) == 3
+
+
+def test_a_busy_lambda_is_given_up_on_eventually_and_other_errors_at_once(monkeypatch):
+    from botocore.exceptions import ClientError
+
+    def failing(code):
+        class Client:
+            attempts = 0
+
+            def invoke(self, **kwargs):
+                self.attempts += 1
+                raise ClientError({"Error": {"Code": code}}, "Invoke")
+
+        return Client()
+
+    now = iter([0.0] + [omr_remote.THROTTLE_WAIT_SECONDS + 1] * 5)
+    busy = failing("TooManyRequestsException")
+    with pytest.raises(ClientError):
+        omr_remote._invoke(busy, b"{}", 0, sleep=lambda s: None, clock=lambda: next(now))
+    assert busy.attempts == 1
+
+    denied = failing("AccessDeniedException")
+    with pytest.raises(ClientError):
+        omr_remote._invoke(denied, b"{}", 0, sleep=lambda s: None, clock=lambda: 0.0)
+    assert denied.attempts == 1
+
+
+def test_on_lambda_several_sheets_run_at_once(monkeypatch):
+    monkeypatch.setattr(jobs.settings, "omr_lambda_function", "music-omr")
+    monkeypatch.setattr(jobs.settings, "omr_lambda_jobs", 2)
+    store = jobs.JobStore()
+    for job_id, status in [("a", "running"), ("b", "running"), ("c", "queued"), ("d", "queued")]:
+        store._jobs[job_id] = jobs.Job(id=job_id, status=status)
+        store._order.append(job_id)
+
+    assert [store.queue_position(j) for j in "abcd"] == [0, 0, 1, 2]
+
+
+def test_off_lambda_sheets_still_run_one_at_a_time(monkeypatch):
+    monkeypatch.setattr(jobs.settings, "omr_lambda_function", "")
+    store = jobs.JobStore()
+    for job_id, status in [("a", "running"), ("b", "queued")]:
+        store._jobs[job_id] = jobs.Job(id=job_id, status=status)
+        store._order.append(job_id)
+
+    assert store._slots == 1
+    assert [store.queue_position(j) for j in "ab"] == [0, 1]

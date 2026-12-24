@@ -225,11 +225,14 @@ class JobStore:
         self._jobs: dict[str, Job] = {}
         self._order: list[str] = []
         self._lock = threading.Lock()
-        # One job at a time: OMR already spreads a single sheet's pages over
-        # as many processes as free memory allows (see omr._worker_count),
-        # so running two sheets side by side would only contend for that
-        # memory and risk getting both OOM-killed.
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="omr-job")
+        # One job at a time when OMR runs here: it already spreads a single
+        # sheet's pages over as many processes as free memory allows (see
+        # omr._worker_count), so running two sheets side by side would only
+        # contend for that memory and risk getting both OOM-killed. On
+        # Lambda the worker just waits, so several sheets go at once rather
+        # than each queueing behind a whole sheet's worth of minutes.
+        self._slots = max(1, settings.omr_lambda_jobs) if settings.omr_lambda_function else 1
+        self._executor = ThreadPoolExecutor(max_workers=self._slots, thread_name_prefix="omr-job")
         # spawn, not fork: the web server has threads (event loop, this
         # executor), and forking a threaded process can copy a held lock
         # into the child and deadlock it.
@@ -442,12 +445,16 @@ class JobStore:
             return self._jobs.get(job_id)
 
     def queue_position(self, job_id: str) -> int:
-        """How many jobs are ahead of this one (0 when it's running or done)."""
+        """How many jobs have to finish before this one starts (0 when it's
+        running or done)."""
         with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.status != "queued":
+                return 0
             ahead = 0
             for other_id in self._order:
                 if other_id == job_id:
-                    return ahead
+                    return max(0, ahead - (self._slots - 1))
                 if self._jobs[other_id].status in ("queued", "running"):
                     ahead += 1
             return 0

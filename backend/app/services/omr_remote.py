@@ -131,6 +131,34 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     }
 
 
+# Lambda answers TooManyRequests while the account's concurrency limit (10
+# on a new account) is all in use, e.g. by another sheet's pages. A slot
+# frees up when some page finishes, minutes later, so wait for one -- up to
+# this long -- rather than fail the page after boto's few quick retries.
+THROTTLE_WAIT_SECONDS = 20 * 60
+_THROTTLE_CODES = {"TooManyRequestsException", "ThrottlingException"}
+
+
+def _invoke(client, payload: bytes, index: int, sleep=time.sleep, clock=time.monotonic):
+    from botocore.exceptions import ClientError
+
+    deadline = clock() + THROTTLE_WAIT_SECONDS
+    delay = 5.0
+    while True:
+        try:
+            return client.invoke(
+                FunctionName=settings.omr_lambda_function,
+                InvocationType="RequestResponse",
+                Payload=payload,
+            )
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") not in _THROTTLE_CODES or clock() >= deadline:
+                raise
+            omr_log.logger.info("page %d: Lambda is busy, retrying in %.0fs", index + 1, delay)
+            sleep(delay)
+            delay = min(delay * 1.5, 30.0)
+
+
 _client = None
 _client_lock = threading.Lock()
 
@@ -176,11 +204,7 @@ def extract_remote(item: tuple[int, bytes, int, int], client=None) -> tuple[int,
             f"({len(payload) / 1024**2:.1f} MB; the limit is 6 MB)"
         )
 
-    response = (client or _lambda_client()).invoke(
-        FunctionName=settings.omr_lambda_function,
-        InvocationType="RequestResponse",
-        Payload=payload,
-    )
+    response = _invoke(client or _lambda_client(), payload, index)
     body = json.loads(response["Payload"].read() or b"null")
     if response.get("FunctionError"):
         error = body if isinstance(body, dict) else {}

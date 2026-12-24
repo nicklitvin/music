@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     omr_lambda_function: str = ""
     omr_lambda_region: str = ""
     omr_lambda_concurrency: int = 10
+    # Sheets recognised at the same time when OMR is on Lambda (on this
+    # machine it's always one: see JobStore). The server only waits on
+    # Lambda then, so one sheet needn't sit behind another for minutes;
+    # pages over the account's Lambda limit wait for a free slot.
+    omr_lambda_jobs: int = 3
 
     # Where each live-tracking session's log goes (see session_log.py): what
     # was heard and what position was sent back, one file per session, kept
