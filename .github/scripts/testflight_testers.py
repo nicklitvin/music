@@ -13,7 +13,8 @@ to run again:
      team. Internal testers must be team users either way;
   3. sends the TestFlight invitation to testers who haven't accepted one;
   4. adds the newest processed build if the group isn't on automatic
-     distribution, and prints the latest builds' TestFlight state.
+     distribution, and prints the latest builds' TestFlight state;
+  5. expires every build older than the newest processed one.
 
 Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH, BUNDLE_ID, TESTFLIGHT_TESTERS
 (optional), BETA_GROUP (optional, default "Internal").
@@ -157,6 +158,22 @@ def main():
         if builds:
             call("POST", f"/betaGroups/{group_id}/relationships/builds",
                  body={"data": [{"type": "builds", "id": builds[0]["id"]}]}, ok_statuses=(409, 422))
+    # 4. Only the newest processed build stays in TestFlight: all
+    # builds share version 1.0, so older ones only invite installing the
+    # wrong one. Builds newer than it (still processing) are left alone.
+    every = call("GET", "/builds", {"filter[app]": app_id, "sort": "-uploadedDate",
+                                    "limit": 200})["data"]
+    newest_valid = next((i for i, b in enumerate(every)
+                         if b["attributes"].get("processingState") == "VALID"
+                         and not b["attributes"].get("expired")), None)
+    if newest_valid is not None:
+        for b in every[newest_valid + 1:]:
+            if b["attributes"].get("expired"):
+                continue
+            call("PATCH", f"/builds/{b['id']}", body={"data": {
+                "type": "builds", "id": b["id"], "attributes": {"expired": True}}})
+            print(f"Expired old build {b['attributes']['version']}")
+
     recent = call("GET", "/builds", {"filter[app]": app_id, "sort": "-uploadedDate", "limit": 3,
                                      "include": "buildBetaDetail"})
     details = {d["id"]: d["attributes"] for d in recent.get("included", [])
