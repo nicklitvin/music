@@ -18,6 +18,8 @@ final class UploadQueue {
         var uploadProgress: Double?
         var stage: String?
         var secondsLeft: Int?
+        /// When the server expects to finish, from its last estimate.
+        var estimatedEnd: Date?
         var warning: String?
         /// The server couldn't be reached on the last attempt; still retrying.
         var offline = false
@@ -30,6 +32,13 @@ final class UploadQueue {
     static let maxRetry: Duration = .seconds(60)
 
     private(set) var live: [String: Live] = [:]
+    /// The furthest each bar has been drawn, so a revised estimate never
+    /// moves it backwards.
+    @ObservationIgnored private var shownProgress: [String: Double] = [:]
+
+    /// How long recognition usually takes, for before the server's first
+    /// estimate: every page runs at once, so about this whatever the length.
+    static let typicalSeconds: TimeInterval = 210
 
     private let store: ScoreStore
     private var api: APIClient { APIClient() }
@@ -75,6 +84,7 @@ final class UploadQueue {
     func cancel(_ id: String) {
         store.deleteUpload(id)
         live[id] = nil
+        shownProgress[id] = nil
         fresh.remove(id)
         let client = api
         Task { await client.discard(id) }
@@ -130,7 +140,14 @@ final class UploadQueue {
                 } else {
                     patch(id) { $0.phase = .uploading; $0.uploadProgress = 0; $0.offline = false }
                     job = try await api.submitScore(pdf: pdf, scoreId: id) { fraction in
-                        Task { @MainActor [weak self] in self?.patch(id) { $0.uploadProgress = fraction } }
+                        Task { @MainActor [weak self] in
+                            // URLSession reports every few KB; a redraw per
+                            // whole percent is plenty.
+                            guard let self else { return }
+                            let last = self.live[id]?.uploadProgress ?? 0
+                            guard fraction - last >= 0.01 || fraction >= 1 else { return }
+                            self.patch(id) { $0.uploadProgress = fraction }
+                        }
                     }
                     fresh.remove(id)
                 }
@@ -146,6 +163,7 @@ final class UploadQueue {
                     if let result = try await api.result(id) {
                         try await store.completeUpload(result, uploadId: id)
                         live[id] = nil
+                        shownProgress[id] = nil
                         let client = api
                         Task { await client.discard(id) }
                         return
@@ -159,6 +177,13 @@ final class UploadQueue {
                     patch(id) {
                         $0.stage = job.stage
                         $0.secondsLeft = job.secondsLeft
+                        if let seconds = job.secondsLeft {
+                            let end = Date.now.addingTimeInterval(TimeInterval(seconds))
+                            // Small revisions every poll would only make the bar wobble.
+                            if abs(end.timeIntervalSince($0.estimatedEnd ?? .distantPast)) > 15 {
+                                $0.estimatedEnd = end
+                            }
+                        }
                         $0.warning = job.warning
                         $0.offline = false
                     }
@@ -187,28 +212,40 @@ final class UploadQueue {
 
     // MARK: What the list says
 
-    /// Two distinct phases, labelled so they can't be confused: sending the
-    /// PDF (seconds, with a progress bar), then the server recognising it
-    /// (minutes, with the server's own estimate). Port of Scores.tsx's
-    /// statusLabel.
-    func statusLabel(for record: PendingUploadRecord) -> String {
+    /// 0...1 across the whole trip: the first tenth is sending the PDF, the
+    /// rest recognising it, paced by the server's estimate (or by the
+    /// pages done, if that's further along). It slows to a crawl near the
+    /// end rather than sit full while the last page finishes.
+    func progress(for record: PendingUploadRecord, at now: Date = .now) -> Double {
+        let state = live[record.id] ?? Live()
+        var value = 0.0
+        if record.error == nil, state.phase == .uploading {
+            value = 0.1 * (state.uploadProgress ?? 0)
+        } else if record.error == nil, state.phase == .processing {
+            let start = record.startedAt
+            let end = state.estimatedEnd ?? start.addingTimeInterval(Self.typicalSeconds)
+            let t = now.timeIntervalSince(start) / max(end.timeIntervalSince(start), 1)
+            let byTime = t < 0.9 ? max(t, 0) : 0.9 + 0.09 * (1 - exp(-(t - 0.9) * 4))
+            let byPages = record.pageCount.map { total in
+                total > 0 ? 0.95 * Double(record.pagesDone ?? 0) / Double(total) : 0
+            } ?? 0
+            value = 0.1 + 0.9 * max(byTime, byPages)
+        }
+        let shown = max(value, shownProgress[record.id] ?? 0)
+        shownProgress[record.id] = shown
+        return shown
+    }
+
+    /// A word or two under the bar; the bar says how far along it is.
+    func statusLabel(for record: PendingUploadRecord, progress: Double) -> String {
         if let error = record.error { return error }
         let state = live[record.id] ?? Live()
-        if state.offline { return "Can't reach the server — retrying" }
-        if state.phase == .uploading {
-            return "Uploading — \(Int(((state.uploadProgress ?? 0) * 100).rounded()))%"
-        }
-        guard state.phase == .processing else { return "Connecting…" }
+        if state.offline { return "Waiting for a connection…" }
+        if state.phase == .uploading { return "Uploading…" }
+        guard state.phase == .processing else { return "Starting…" }
         if let warning = state.warning { return warning }
-        if let position = record.queuePosition, position > 0 {
-            return "Uploaded — waiting for \(position) other sheet\(position == 1 ? "" : "s") to finish"
-        }
-        guard let pageCount = record.pageCount, pageCount > 0 else {
-            return state.stage.map { "Processing — \($0)" } ?? "Processing"
-        }
-        let pages = "\(record.pagesDone ?? 0) of \(pageCount) page\(pageCount == 1 ? "" : "s") done"
-        let eta = state.secondsLeft.map { $0 <= 0 ? "finishing up" : "up to \(Self.formatDuration($0)) left" }
-        return [pages, state.stage, eta].compactMap { $0 }.joined(separator: " · ")
+        if let position = record.queuePosition, position > 0 { return "Waiting its turn…" }
+        return progress >= 0.9 ? "Almost done…" : "Reading the music…"
     }
 
     nonisolated static func formatDuration(_ seconds: Int) -> String {

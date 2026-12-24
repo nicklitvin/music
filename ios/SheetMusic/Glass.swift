@@ -15,19 +15,22 @@ struct GlassGroup<Content: View>: View {
 }
 
 extension View {
+    // The whole glass shape takes the tap: a plain-style button otherwise
+    // answers only where its label draws something, so the ring around the
+    // icon (most of the button) did nothing.
     @ViewBuilder func glassCircle() -> some View {
         if #available(iOS 26, *) {
-            buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+            contentShape(.circle).buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
         } else {
-            buttonStyle(.plain).background(.ultraThinMaterial, in: .circle)
+            contentShape(.circle).buttonStyle(.plain).background(.ultraThinMaterial, in: .circle)
         }
     }
 
     @ViewBuilder func glassCapsule(tint: Color = .accentColor) -> some View {
         if #available(iOS 26, *) {
-            buttonStyle(.plain).glassEffect(.regular.tint(tint.opacity(0.35)).interactive(), in: .capsule)
+            contentShape(.capsule).buttonStyle(.plain).glassEffect(.regular.tint(tint.opacity(0.35)).interactive(), in: .capsule)
         } else {
-            buttonStyle(.plain).background(.ultraThinMaterial, in: .capsule)
+            contentShape(.capsule).buttonStyle(.plain).background(.ultraThinMaterial, in: .capsule)
         }
     }
 

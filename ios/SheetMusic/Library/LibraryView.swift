@@ -132,22 +132,35 @@ private struct PendingRow: View {
     @Environment(UploadQueue.self) private var uploads
 
     var body: some View {
-        let live = uploads.live[upload.id]
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 4).fill(.quaternary)
-                if upload.error == nil { ProgressView() }
-                else { Image(systemName: "exclamationmark.triangle").foregroundStyle(.red) }
+                Image(systemName: upload.error == nil ? "music.note" : "exclamationmark.triangle")
+                    .foregroundStyle(upload.error == nil ? Color.secondary : Color.red)
+                    .symbolEffect(.pulse, isActive: upload.error == nil)
             }
             .frame(width: 44, height: 58)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(upload.fileName).font(.headline).lineLimit(2)
-                Text(uploads.statusLabel(for: upload))
-                    .font(.subheadline)
-                    .foregroundStyle(upload.error != nil || live?.warning != nil ? Color.red : Color.secondary)
-                if upload.error == nil, live?.phase == .uploading {
-                    ProgressView(value: live?.uploadProgress ?? 0)
+                if upload.error == nil {
+                    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                        let progress = uploads.progress(for: upload, at: context.date)
+                        VStack(alignment: .leading, spacing: 4) {
+                            ProgressBar(value: progress)
+                            HStack {
+                                Text(uploads.statusLabel(for: upload, progress: progress))
+                                Spacer()
+                                Text("\(Int(progress * 100))%").monospacedDigit()
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(uploads.live[upload.id]?.warning != nil ? Color.red : Color.secondary)
+                        }
+                    }
+                } else {
+                    Text(uploads.statusLabel(for: upload, progress: 0))
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
                 }
             }
             Spacer(minLength: 0)
@@ -158,6 +171,47 @@ private struct PendingRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// A rounded bar that glides between values, with a soft shine moving
+/// across it so it reads as busy even while a slow page holds it still.
+private struct ProgressBar: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width * min(max(value, 0.03), 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [Color.accentColor.opacity(0.75), Color.accentColor],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ))
+                    .frame(width: width)
+                    .overlay {
+                        TimelineView(.animation) { context in
+                            let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+                            LinearGradient(
+                                colors: [.clear, .white.opacity(0.45), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: 60)
+                            .offset(x: -60 + (width + 60) * phase)
+                        }
+                        .frame(width: width, alignment: .leading)
+                        .clipShape(Capsule())
+                    }
+                    .animation(.easeInOut(duration: 0.5), value: width)
+            }
+        }
+        .frame(height: 8)
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue("\(Int(value * 100)) percent")
     }
 }
 
@@ -182,13 +236,16 @@ private struct BottomBar: View {
 
                 Spacer()
 
-                Button(action: toggleEditing) {
-                    Image(systemName: editing ? "checkmark" : "arrow.up.arrow.down")
-                        .frame(width: 50, height: 50)
+                // Only when there are scores to reorder: disabled, it looked
+                // like a button that didn't work.
+                if canEdit || editing {
+                    Button(action: toggleEditing) {
+                        Image(systemName: editing ? "checkmark" : "arrow.up.arrow.down")
+                            .frame(width: 50, height: 50)
+                    }
+                    .accessibilityLabel(editing ? "Done" : "Reorder")
+                    .glassCircle()
                 }
-                .accessibilityLabel(editing ? "Done" : "Reorder")
-                .disabled(!canEdit && !editing)
-                .glassCircle()
 
                 Button(action: upload) {
                     Label("Upload", systemImage: "plus")
